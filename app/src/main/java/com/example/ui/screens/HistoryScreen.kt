@@ -122,7 +122,7 @@ fun HistoryScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column {
+          Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
               text = "Riwayat Sinyal",
               style = MaterialTheme.typography.headlineMedium,
@@ -320,6 +320,7 @@ private fun HistoryEntryCard(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Row(
+        modifier = Modifier.weight(1f).padding(end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {

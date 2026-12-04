@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.DataSourceMode
@@ -441,10 +442,11 @@ private fun AiAdvisorCard(
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Row(
+        modifier = Modifier.weight(1f),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
@@ -459,6 +461,8 @@ private fun AiAdvisorCard(
             text = "Analisis Konfirmasi AI",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
           Text(
             text = "Evaluasi candle OHLC, EMA & RSI (${pair.symbol})",
@@ -486,9 +490,9 @@ private fun AiAdvisorCard(
             color = MaterialTheme.colorScheme.onSecondary,
           )
           Spacer(modifier = Modifier.width(6.dp))
-          Text("Analisa...")
+          Text("Analisa...", maxLines = 1)
         } else {
-          Text("Analisa AI")
+          Text("Analisa AI", maxLines = 1)
         }
       }
     }
@@ -556,22 +560,28 @@ private fun AiAdvisorCard(
               text = advice.verdict,
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
               color = verdictColor,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
               modifier =
                 Modifier
+                  .weight(1f, fill = false)
                   .clip(RoundedCornerShape(8.dp))
                   .background(verdictColor.copy(alpha = 0.16f))
                   .padding(horizontal = 10.dp, vertical = 4.dp),
             )
+            Spacer(modifier = Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               Text(
-                text = "Keyakinan ${advice.confidencePercent}%",
+                text = "${advice.confidencePercent}%",
                 style = MonoPriceStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
               )
               Text(
                 text = "Risiko ${advice.riskLevel}",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = riskColor,
+                maxLines = 1,
               )
             }
           }
@@ -957,10 +967,10 @@ private fun HeroSignalCard(
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Column {
+      Column(modifier = Modifier.weight(1f)) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -986,6 +996,8 @@ private fun HeroSignalCard(
           text = "${pair.displayName} • ${pair.formatPrice(analysis.currentPrice)}",
           style = MonoPriceStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
         val updatedWibLabel =
           remember(analysis.lastUpdatedMillis) {
@@ -997,6 +1009,8 @@ private fun HeroSignalCard(
           text = "Update: $updatedWibLabel • ${analysis.sourceLabel}",
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
 
@@ -1167,7 +1181,7 @@ private fun HeroSignalCard(
 
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
@@ -1179,12 +1193,16 @@ private fun HeroSignalCard(
           text = candlePat.patternName,
           style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
           color = colorForBias(candlePat.bias),
+          modifier = Modifier.weight(1f),
+          textAlign = androidx.compose.ui.text.style.TextAlign.End,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
 
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
@@ -1196,6 +1214,10 @@ private fun HeroSignalCard(
           text = smc.structureLabel,
           style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
           color = colorForBias(smc.structureBias),
+          modifier = Modifier.weight(1f),
+          textAlign = androidx.compose.ui.text.style.TextAlign.End,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
 

@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -129,6 +130,8 @@ fun SignalDirectionBadge(
           MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
         },
       color = accentColor,
+      maxLines = 1,
+      softWrap = false,
     )
   }
 }
@@ -248,18 +251,22 @@ fun PriceLevelsGrid(
   Column(modifier = modifier.fillMaxWidth()) {
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
-        text = if (isWait) "Referensi Level (Menunggu Sinyal)" else "Rencana Eksekusi Manual",
+        text = if (isWait) "Referensi Level (Menunggu)" else "Rencana Eksekusi Manual",
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.weight(1f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
       Text(
         text = "R:R ${analysis.riskRewardLabel}",
         style = MonoPriceStyle.copy(fontSize = 11.sp),
         color = MaterialTheme.colorScheme.primary,
+        maxLines = 1,
         modifier =
           Modifier
             .clip(RoundedCornerShape(6.dp))
@@ -387,7 +394,7 @@ private fun LevelMetricTile(
         )
         .border(if (copied) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
         .clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = 10.dp, vertical = 9.dp),
+        .padding(horizontal = 8.dp, vertical = 9.dp),
     horizontalAlignment = Alignment.Start,
   ) {
     Row(
@@ -400,6 +407,8 @@ private fun LevelMetricTile(
         style = MaterialTheme.typography.labelMedium,
         color = accent,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
       )
       Icon(
         imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
@@ -411,9 +420,10 @@ private fun LevelMetricTile(
     Spacer(modifier = Modifier.height(4.dp))
     Text(
       text = value,
-      style = MonoPriceStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+      style = MonoPriceStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
       color = MaterialTheme.colorScheme.onSurface,
       maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
     Spacer(modifier = Modifier.height(2.dp))
     Text(
@@ -421,6 +431,7 @@ private fun LevelMetricTile(
       style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
       color = if (copied) accent else MaterialTheme.colorScheme.onSurfaceVariant,
       maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }
@@ -461,6 +472,7 @@ fun SessionStatusPill(
       style = MaterialTheme.typography.labelMedium,
       color = accent,
       maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }
