@@ -37,7 +37,7 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare signing keystores & environment
+      - name: Prepare Firebase config, keystore & environment
         env:
           TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -47,18 +47,16 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "app/google-services.json berhasil dibuat dari GitHub Secret."
-          elif [ ! -f app/google-services.json ]; then
-            echo "::warning::app/google-services.json tidak ditemukan. Tambahkan secret GOOGLE_SERVICES_JSON di GitHub Secrets agar Analisa AI Firebase berjalan."
           fi
 
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          else
-            keytool -genkey -v -keystore debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -f app/google-services.json ]; then
+            echo "::error::Secret GOOGLE_SERVICES_JSON belum terbaca atau kosong! Pastikan Anda menaruhnya di Settings -> Secrets and variables -> Actions -> Repository secrets (bukan Environment secrets) dengan nama persis GOOGLE_SERVICES_JSON."
+            exit 1
+          fi
+
+          if ! python3 -m json.tool app/google-services.json > /dev/null 2>&1; then
+            echo "::error::Isi secret GOOGLE_SERVICES_JSON bukan format JSON yang valid. Pastikan Anda menyalin dari tanda { pertama sampai } terakhir tanpa ada teks tambahan."
+            exit 1
           fi
 
           STORE_PASS="${UPLOAD_STORE_PASSWORD:-signalfx123}"
@@ -85,19 +83,12 @@ jobs:
             sed -i "s|^TWELVE_DATA_API_KEY=.*|TWELVE_DATA_API_KEY=$TWELVE_DATA_API_KEY|" .env
           fi
 
-      - name: Build Release & Debug APK
-        run: gradle :app:assembleRelease :app:assembleDebug --no-daemon
+      - name: Build Release APK
+        run: gradle :app:assembleRelease --no-daemon --no-configuration-cache
 
-      - name: Upload SignalFX Release APK
+      - name: Upload SignalFX APK
         uses: actions/upload-artifact@v4
         with:
-          name: SignalFX-Release-APK
+          name: SignalFX-APK
           path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-
-      - name: Upload SignalFX Debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: SignalFX-Debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
