@@ -2,6 +2,7 @@ package com.example.service
 
 import android.content.Context
 import android.util.Log
+import com.example.BuildConfig
 import com.example.model.AiModelPreference
 import com.example.model.PairSignalAnalysis
 import com.google.firebase.Firebase
@@ -141,7 +142,11 @@ class AiSignalAdvisorService {
       "default firebaseapp is not initialized" in lower || "firebaseapp" in lower ->
         "Konfigurasi Firebase (google-services.json) tidak terbawa di APK ini. Untuk memakai Analisa AI di HP, unduh APK langsung dari menu Export AI Studio atau sertakan app/google-services.json saat build di GitHub."
       "app check" in lower || "403" in lower ->
-        "Verifikasi App Check ditolak untuk APK Debug ini. Gunakan Release APK dari menu Export AI Studio agar Analisa AI aktif di HP."
+        if (BuildConfig.DEBUG) {
+          "Verifikasi App Check ditolak karena ini APK Debug. Unduh versi Release (SignalFX-APK) dari GitHub setelah Push terbaru, atau Generate APK dari AI Studio."
+        } else {
+          "Verifikasi App Check / izin Firebase ditolak (403) di build Release. Detail: $raw"
+        }
       else -> raw.ifBlank { "Analisis AI gagal diproses." }
     }
   }
