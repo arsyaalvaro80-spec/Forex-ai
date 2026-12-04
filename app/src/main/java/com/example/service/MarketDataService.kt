@@ -239,8 +239,8 @@ class MarketDataService {
     val (yahooInterval, yahooRange, aggregate4h) =
       when {
         mode == TradingMode.SCALPING -> Triple("5m", "5d", false)
-        trendingTimeframe == TrendingTimeframe.H4 -> Triple("1h", "6mo", true)
-        else -> Triple("1h", "2mo", false)
+        trendingTimeframe == TrendingTimeframe.H4 -> Triple("1h", "3mo", true)
+        else -> Triple("1h", "1mo", false)
       }
 
     var lastError: String? = null

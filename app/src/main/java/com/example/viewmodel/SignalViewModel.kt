@@ -21,13 +21,14 @@ import com.example.model.TradingMode
 import com.example.model.TrendingTimeframe
 import com.example.service.AiAdvisorUiState
 import com.example.service.AiSignalAdvisorService
-import com.example.service.BackgroundMonitorScheduler
 import com.example.service.EconomicNewsService
 import com.example.service.MarketDataResult
 import com.example.service.MarketDataService
 import com.example.service.NewsFeedState
+import com.example.service.SignalMonitorController
 import com.example.service.SignalNotificationService
 import com.example.service.TechnicalIndicators
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +42,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class SignalDashboardUiState(
   val selectedPair: ForexPair = ForexPair.XAU_USD,
@@ -51,7 +53,7 @@ data class SignalDashboardUiState(
   val sessionStatus: MarketSessionStatus = TechnicalIndicators.getCurrentWibSessionStatus(),
   val isRefreshing: Boolean = false,
   val apiStatusBanner: String? = null,
-  val nextRefreshCountdownSec: Int = 45,
+  val nextRefreshCountdownSec: Int = 60,
   val hasNotificationPermission: Boolean = true,
   val statusSnackbarMessage: String? = null,
 ) {
@@ -92,6 +94,8 @@ class SignalViewModel(application: Application) : AndroidViewModel(application) 
   private val aiJobs = mutableMapOf<ForexPair, Job>()
   private var tickSeed: Int = 1
   private var isInitialLoadDone = false
+  @Volatile private var isAppInForeground: Boolean = true
+  @Volatile private var lastMarketFetchMillis: Long = 0L
 
   init {
     viewModelScope.launch {
@@ -115,9 +119,11 @@ class SignalViewModel(application: Application) : AndroidViewModel(application) 
             prevSettings.scalpingCooldownMinutes != newSettings.scalpingCooldownMinutes
 
         val intervalChanged = prevSettings.refreshIntervalSeconds != newSettings.refreshIntervalSeconds
-        val bgScheduleChanged =
+        val monitorConfigChanged =
           prevSettings.backgroundMonitoringEnabled != newSettings.backgroundMonitoringEnabled ||
-            prevSettings.backgroundIntervalMinutes != newSettings.backgroundIntervalMinutes
+            prevSettings.backgroundIntervalMinutes != newSettings.backgroundIntervalMinutes ||
+            prevSettings.notificationsEnabled != newSettings.notificationsEnabled ||
+            prevSettings.dataSourceMode != newSettings.dataSourceMode
 
         if (modeOrSourceChanged) {
           aiJobs.values.forEach { it.cancel() }
@@ -137,12 +143,8 @@ class SignalViewModel(application: Application) : AndroidViewModel(application) 
           )
         }
 
-        if (isFirstLoad || bgScheduleChanged) {
-          BackgroundMonitorScheduler.syncSchedule(
-            context = getApplication(),
-            enabled = newSettings.backgroundMonitoringEnabled,
-            intervalMinutes = newSettings.backgroundIntervalMinutes,
-          )
+        if (isFirstLoad || monitorConfigChanged) {
+          syncMonitorService(newSettings)
         }
 
         if (isFirstLoad || signalInputsChanged) {
@@ -151,10 +153,12 @@ class SignalViewModel(application: Application) : AndroidViewModel(application) 
       }
     }
 
-    // Unified 1-second realtime ticker: updates WIB clock, cooldowns, and synchronized auto-refresh
+    // Unified 1-second realtime ticker: paused automatically when app goes to background to save mobile data
     viewModelScope.launch {
       while (isActive) {
         delay(1000L)
+        if (!isAppInForeground) continue
+
         val now = System.currentTimeMillis()
         val liveSession = TechnicalIndicators.getCurrentWibSessionStatus(now)
         var shouldTriggerReeval = false
@@ -209,13 +213,52 @@ class SignalViewModel(application: Application) : AndroidViewModel(application) 
           )
         }
 
-        if (shouldTriggerAutoRefresh && !refreshMutex.isLocked) {
+        val weekendCached =
+          TechnicalIndicators.isForexMarketWeekendClosed(now) &&
+            lastMarketFetchMillis > 0L &&
+            (now - lastMarketFetchMillis) < 10L * 60_000L &&
+            _uiState.value.analyses.isNotEmpty()
+
+        if (shouldTriggerAutoRefresh && !refreshMutex.isLocked && !weekendCached) {
           triggerRefresh(incrementSeed = true, resetCountdown = true)
-        } else if (shouldTriggerReeval && !refreshMutex.isLocked) {
+        } else if (shouldTriggerReeval && !refreshMutex.isLocked && !weekendCached) {
           triggerRefresh(incrementSeed = false, resetCountdown = false)
         }
       }
     }
+  }
+
+  fun setAppInForeground(inForeground: Boolean) {
+    val wasInBackground = !isAppInForeground
+    isAppInForeground = inForeground
+    if (inForeground && wasInBackground) {
+      syncMonitorService()
+      val now = System.currentTimeMillis()
+      val staleMs = now - lastMarketFetchMillis
+      val weekendCached =
+        TechnicalIndicators.isForexMarketWeekendClosed(now) && staleMs < 10L * 60_000L
+      if (
+        lastMarketFetchMillis > 0L &&
+          staleMs >= 20_000L &&
+          !weekendCached &&
+          !refreshMutex.isLocked &&
+          !_uiState.value.isRefreshing
+      ) {
+        triggerRefresh(incrementSeed = true, resetCountdown = true)
+      }
+    }
+  }
+
+  private fun syncMonitorService(settings: UserSettings = _uiState.value.settings) {
+    SignalMonitorController.sync(
+      context = getApplication(),
+      backgroundEnabled = settings.backgroundMonitoringEnabled,
+      notificationsEnabled = settings.notificationsEnabled,
+      dataSourceMode = settings.dataSourceMode,
+      intervalMinutes = settings.backgroundIntervalMinutes,
+      hasNotificationPermission = notificationService.hasNotificationPermission(),
+      isAppInForeground = isAppInForeground,
+    )
   }
 
   fun selectPair(pair: ForexPair) {
@@ -400,6 +443,7 @@ class SignalViewModel(application: Application) : AndroidViewModel(application) 
           if (granted) "Notifikasi sinyal diaktifkan." else "Izin notifikasi ditolak.",
       )
     }
+    syncMonitorService()
   }
 
   fun sendTestNotification() {
@@ -518,19 +562,21 @@ class SignalViewModel(application: Application) : AndroidViewModel(application) 
             }
 
           val analysis =
-            TechnicalIndicators.analyzePair(
-              pair = pair,
-              mode = settings.tradingMode,
-              timeframeLabel = timeframeLabel,
-              candlesInput = candles,
-              sourceLabel = sourceLabel,
-              enforceWibSessionFilter = settings.enforceWibSessionFilter,
-              cooldownRemainingSeconds = cooldownRem,
-              exnessAccountType = settings.exnessAccountType,
-              isFuturesFallback = isFuturesFallback,
-              activeDangerNews = activeDangerNews,
-              nowMillis = now,
-            ).copy(errorMessage = if (result is MarketDataResult.Error) result.message else null)
+            withContext(Dispatchers.Default) {
+              TechnicalIndicators.analyzePair(
+                pair = pair,
+                mode = settings.tradingMode,
+                timeframeLabel = timeframeLabel,
+                candlesInput = candles,
+                sourceLabel = sourceLabel,
+                enforceWibSessionFilter = settings.enforceWibSessionFilter,
+                cooldownRemainingSeconds = cooldownRem,
+                exnessAccountType = settings.exnessAccountType,
+                isFuturesFallback = isFuturesFallback,
+                activeDangerNews = activeDangerNews,
+                nowMillis = now,
+              )
+            }.copy(errorMessage = if (result is MarketDataResult.Error) result.message else null)
 
           updatedMap[pair] = analysis
 
@@ -590,6 +636,7 @@ class SignalViewModel(application: Application) : AndroidViewModel(application) 
           }
         }
 
+        lastMarketFetchMillis = System.currentTimeMillis()
         _uiState.update {
           it.copy(
             analyses = updatedMap.toMap(),

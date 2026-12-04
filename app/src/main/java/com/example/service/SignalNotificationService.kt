@@ -1,6 +1,7 @@
 package com.example.service
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -23,6 +24,12 @@ class SignalNotificationService(private val context: Context) {
     private const val CHANNEL_NAME = "Sinyal Trading Forex"
     private const val CHANNEL_DESC =
       "Notifikasi sinyal BELI dan JUAL untuk eksekusi manual SignalFX"
+
+    const val MONITOR_CHANNEL_ID = "signalfx_bg_monitor"
+    private const val MONITOR_CHANNEL_NAME = "Status Pemantauan Latar Belakang"
+    private const val MONITOR_CHANNEL_DESC =
+      "Menjaga SignalFX tetap aktif memantau pasar saat aplikasi ditutup"
+    const val MONITOR_NOTIFICATION_ID = 4200
   }
 
   init {
@@ -32,12 +39,24 @@ class SignalNotificationService(private val context: Context) {
   fun ensureChannelCreated() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-      val channel =
+      val alertChannel =
         NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH).apply {
           description = CHANNEL_DESC
           enableVibration(true)
         }
-      manager.createNotificationChannel(channel)
+      val monitorChannel =
+        NotificationChannel(
+            MONITOR_CHANNEL_ID,
+            MONITOR_CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_LOW,
+          )
+          .apply {
+            description = MONITOR_CHANNEL_DESC
+            setShowBadge(false)
+            enableVibration(false)
+          }
+      manager.createNotificationChannel(alertChannel)
+      manager.createNotificationChannel(monitorChannel)
     }
   }
 
@@ -48,6 +67,38 @@ class SignalNotificationService(private val context: Context) {
     } else {
       NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
+  }
+
+  fun buildForegroundMonitorNotification(
+    statusText: String,
+    stopPendingIntent: PendingIntent,
+  ): Notification {
+    val openIntent =
+      Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+    val openPendingIntent =
+      PendingIntent.getActivity(
+        context,
+        420,
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    return NotificationCompat.Builder(context, MONITOR_CHANNEL_ID)
+      .setSmallIcon(R.drawable.ic_stat_signalfx)
+      .setContentTitle("SignalFX Aktif Memantau Pasar")
+      .setContentText(statusText)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(statusText))
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setSilent(true)
+      .setCategory(NotificationCompat.CATEGORY_SERVICE)
+      .setPriority(NotificationCompat.PRIORITY_LOW)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+      .setContentIntent(openPendingIntent)
+      .addAction(0, "Hentikan", stopPendingIntent)
+      .build()
   }
 
   fun sendSignalNotification(analysis: PairSignalAnalysis) {

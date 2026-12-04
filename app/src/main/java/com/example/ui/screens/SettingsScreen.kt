@@ -495,7 +495,7 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurface,
               )
               Text(
-                text = "Memindai pasar berkala secara hemat baterai dan mengirim notifikasi saat sinyal BELI/JUAL muncul.",
+                text = "Menampilkan notifikasi siaga aktif (dengan tombol Hentikan) agar pantauan & notifikasi sinyal tetap berjalan meski aplikasi ditutup dari daftar Recent, serta otomatis jeda saat akhir pekan.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -515,7 +515,7 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(15, 30, 60).forEach { mins ->
+                listOf(5, 15, 30, 60).forEach { mins ->
                   FilterChip(
                     selected = settings.backgroundIntervalMinutes == mins,
                     onClick = { onSelectBackgroundIntervalMinutes(mins) },

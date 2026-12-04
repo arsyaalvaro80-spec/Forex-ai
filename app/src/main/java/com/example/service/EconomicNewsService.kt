@@ -13,6 +13,7 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import okhttp3.OkHttpClient
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
@@ -31,6 +32,12 @@ data class FairEconomyEventDto(
 interface EconomicCalendarApi {
   @GET("ff_calendar_thisweek.json")
   suspend fun getWeeklyCalendar(
+    @Header("Accept") accept: String = "application/json",
+    @Header("User-Agent") userAgent: String = "Mozilla/5.0 (Android 14; Mobile)",
+  ): List<FairEconomyEventDto>
+
+  @GET("ff_calendar_nextweek.json")
+  suspend fun getNextWeekCalendar(
     @Header("Accept") accept: String = "application/json",
     @Header("User-Agent") userAgent: String = "Mozilla/5.0 (Android 14; Mobile)",
   ): List<FairEconomyEventDto>
@@ -68,54 +75,85 @@ class EconomicNewsService {
   private var cachedEvents: List<EconomicNewsEvent> = emptyList()
   private var lastFetchedMillis: Long = 0L
 
+  private fun parseEvents(raw: List<FairEconomyEventDto>): List<EconomicNewsEvent> {
+    val watchedCurrencies = setOf("USD", "EUR", "GBP", "JPY")
+    val wibFormatter =
+      SimpleDateFormat("EEE, dd MMM HH:mm 'WIB'", Locale.forLanguageTag("id-ID")).apply {
+        timeZone = TimeZone.getTimeZone("Asia/Jakarta")
+      }
+
+    return raw
+      .mapNotNull { dto ->
+        val title = dto.title?.trim().orEmpty()
+        val country = dto.country?.trim()?.uppercase(Locale.US).orEmpty()
+        val impact = dto.impact?.trim().orEmpty()
+        val dateStr = dto.date?.trim().orEmpty()
+        if (
+          title.isEmpty() ||
+            country !in watchedCurrencies ||
+            !impact.equals("High", ignoreCase = true)
+        ) {
+          return@mapNotNull null
+        }
+        val millis = parseIsoOffsetDateTime(dateStr) ?: return@mapNotNull null
+        EconomicNewsEvent(
+          title = title,
+          currency = country,
+          timestampMillis = millis,
+          wibTimeLabel = wibFormatter.format(Date(millis)),
+          impact = impact,
+          forecast = dto.forecast?.trim().orEmpty(),
+          previous = dto.previous?.trim().orEmpty(),
+        )
+      }
+      .sortedBy { it.timestampMillis }
+  }
+
   suspend fun fetchHighImpactEvents(
     forceRefresh: Boolean = false,
     nowMillis: Long = System.currentTimeMillis(),
   ): NewsFeedState {
-    // Cache calendar for 20 minutes to avoid rate limiting on public JSON endpoint
+    // Cache calendar for 20 minutes and throttle manual refreshes to 30s to avoid HTTP 429
     val cacheValidMs = 20L * 60_000L
-    if (!forceRefresh && lastFetchedMillis > 0L && (nowMillis - lastFetchedMillis) < cacheValidMs) {
-      return NewsFeedState.Loaded(cachedEvents, lastFetchedMillis)
+    val minForceIntervalMs = 30_000L
+    if (lastFetchedMillis > 0L) {
+      val age = nowMillis - lastFetchedMillis
+      if ((!forceRefresh && age < cacheValidMs) || (forceRefresh && age < minForceIntervalMs)) {
+        return NewsFeedState.Loaded(cachedEvents, lastFetchedMillis)
+      }
     }
 
     return try {
-      val raw = api.getWeeklyCalendar()
-      val watchedCurrencies = setOf("USD", "EUR", "GBP", "JPY")
-      val wibFormatter =
-        SimpleDateFormat("EEE, dd MMM HH:mm 'WIB'", Locale.forLanguageTag("id-ID")).apply {
-          timeZone = TimeZone.getTimeZone("Asia/Jakarta")
+      val thisWeekParsed = parseEvents(api.getWeeklyCalendar())
+      val cutoff = nowMillis - NEWS_DANGER_WINDOW_MINUTES * 60_000L
+      val hasUpcomingThisWeek = thisWeekParsed.any { it.timestampMillis >= cutoff }
+
+      // On Friday night / weekend when this week's High-Impact events have finished, also pull next week's calendar
+      val nextWeekParsed =
+        if (!hasUpcomingThisWeek) {
+          runCatching { parseEvents(api.getNextWeekCalendar()) }.getOrDefault(emptyList())
+        } else {
+          emptyList()
         }
 
-      val parsed =
-        raw
-          .mapNotNull { dto ->
-            val title = dto.title?.trim().orEmpty()
-            val country = dto.country?.trim()?.uppercase(Locale.US).orEmpty()
-            val impact = dto.impact?.trim().orEmpty()
-            val dateStr = dto.date?.trim().orEmpty()
-            if (
-              title.isEmpty() ||
-                country !in watchedCurrencies ||
-                !impact.equals("High", ignoreCase = true)
-            ) {
-              return@mapNotNull null
-            }
-            val millis = parseIsoOffsetDateTime(dateStr) ?: return@mapNotNull null
-            EconomicNewsEvent(
-              title = title,
-              currency = country,
-              timestampMillis = millis,
-              wibTimeLabel = wibFormatter.format(Date(millis)),
-              impact = impact,
-              forecast = dto.forecast?.trim().orEmpty(),
-              previous = dto.previous?.trim().orEmpty(),
-            )
-          }
+      val merged =
+        (thisWeekParsed + nextWeekParsed)
+          .distinctBy { Triple(it.title, it.currency, it.timestampMillis) }
           .sortedBy { it.timestampMillis }
 
-      cachedEvents = parsed
+      cachedEvents = merged
       lastFetchedMillis = nowMillis
-      NewsFeedState.Loaded(parsed, nowMillis)
+      NewsFeedState.Loaded(merged, nowMillis)
+    } catch (e: HttpException) {
+      if (lastFetchedMillis > 0L) {
+        NewsFeedState.Loaded(cachedEvents, lastFetchedMillis)
+      } else if (e.code() == 429) {
+        NewsFeedState.Error(
+          "Server kalender ForexFactory sedang membatasi permintaan (HTTP 429). Coba muat ulang beberapa menit lagi."
+        )
+      } else {
+        NewsFeedState.Error("Gagal memuat kalender berita (HTTP ${e.code()}).")
+      }
     } catch (_: IOException) {
       if (lastFetchedMillis > 0L) {
         NewsFeedState.Loaded(cachedEvents, lastFetchedMillis)

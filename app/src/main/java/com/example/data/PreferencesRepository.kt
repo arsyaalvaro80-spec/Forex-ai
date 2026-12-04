@@ -48,9 +48,9 @@ data class UserSettings(
   val enforceWibSessionFilter: Boolean = true,
   val enforceNewsFilter: Boolean = true,
   val scalpingCooldownMinutes: Int = 15,
-  val refreshIntervalSeconds: Int = 45,
+  val refreshIntervalSeconds: Int = 60,
   val notificationsEnabled: Boolean = true,
-  val autoAiOnSignal: Boolean = true,
+  val autoAiOnSignal: Boolean = false,
   val aiModelPreference: AiModelPreference = AiModelPreference.AUTO_LOW_TRAFFIC,
   val exnessAccountType: ExnessAccountType = ExnessAccountType.STANDARD,
   val accountBalanceUsd: Double = 100.0,
@@ -114,9 +114,9 @@ class PreferencesRepository(private val context: Context) {
         enforceWibSessionFilter = prefs[Keys.ENFORCE_WIB_FILTER] ?: true,
         enforceNewsFilter = prefs[Keys.ENFORCE_NEWS_FILTER] ?: true,
         scalpingCooldownMinutes = prefs[Keys.COOLDOWN_MINUTES] ?: 15,
-        refreshIntervalSeconds = prefs[Keys.REFRESH_SECONDS] ?: 45,
+        refreshIntervalSeconds = prefs[Keys.REFRESH_SECONDS] ?: 60,
         notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
-        autoAiOnSignal = prefs[Keys.AUTO_AI_ON_SIGNAL] ?: true,
+        autoAiOnSignal = prefs[Keys.AUTO_AI_ON_SIGNAL] ?: false,
         aiModelPreference =
           prefs[Keys.AI_MODEL_PREF]?.let { name ->
             AiModelPreference.entries.firstOrNull { it.name == name }
@@ -128,7 +128,7 @@ class PreferencesRepository(private val context: Context) {
         accountBalanceUsd = (prefs[Keys.ACCOUNT_BALANCE_USD] ?: 100.0).coerceAtLeast(1.0),
         riskPercentPerTrade = (prefs[Keys.RISK_PERCENT_PER_TRADE] ?: 1.0).coerceIn(0.1, 20.0),
         backgroundMonitoringEnabled = prefs[Keys.BG_MONITORING_ENABLED] ?: true,
-        backgroundIntervalMinutes = (prefs[Keys.BG_INTERVAL_MINUTES] ?: 15).coerceAtLeast(15),
+        backgroundIntervalMinutes = (prefs[Keys.BG_INTERVAL_MINUTES] ?: 15).coerceAtLeast(5),
         geminiApiKey = effectiveGeminiKey,
       )
     }
@@ -202,6 +202,6 @@ class PreferencesRepository(private val context: Context) {
   }
 
   suspend fun updateBackgroundIntervalMinutes(minutes: Int) {
-    context.dataStore.edit { it[Keys.BG_INTERVAL_MINUTES] = minutes.coerceAtLeast(15) }
+    context.dataStore.edit { it[Keys.BG_INTERVAL_MINUTES] = minutes.coerceAtLeast(5) }
   }
 }

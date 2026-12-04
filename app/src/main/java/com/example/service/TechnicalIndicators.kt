@@ -417,6 +417,16 @@ object TechnicalIndicators {
     )
   }
 
+  fun isForexMarketWeekendClosed(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    val calendar = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jakarta"))
+    calendar.timeInMillis = nowMillis
+    val dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)
+    val hour = calendar.get(Calendar.HOUR_OF_DAY)
+    return (dayOfWeek == Calendar.SATURDAY && hour >= 5) ||
+      dayOfWeek == Calendar.SUNDAY ||
+      (dayOfWeek == Calendar.MONDAY && hour < 4)
+  }
+
   /**
    * Checks current Jakarta/WIB (UTC+7) trading session liquidity.
    * High liquidity London & New York window: 14:00 - 23:00 WIB.
@@ -424,15 +434,11 @@ object TechnicalIndicators {
   fun getCurrentWibSessionStatus(nowMillis: Long = System.currentTimeMillis()): MarketSessionStatus {
     val calendar = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jakarta"))
     calendar.timeInMillis = nowMillis
-    val dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)
     val hour = calendar.get(Calendar.HOUR_OF_DAY)
     val minute = calendar.get(Calendar.MINUTE)
     val wibTimeLabel = String.format(Locale.US, "%02d:%02d WIB", hour, minute)
 
-    val isWeekendClosed =
-      (dayOfWeek == Calendar.SATURDAY && hour >= 5) ||
-        dayOfWeek == Calendar.SUNDAY ||
-        (dayOfWeek == Calendar.MONDAY && hour < 4)
+    val isWeekendClosed = isForexMarketWeekendClosed(nowMillis)
 
     return when {
       isWeekendClosed ->
