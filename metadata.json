@@ -1,0 +1,6 @@
+{
+  "name": "SignalFX",
+  "description": "Aplikasi sinyal trading forex manual dengan mode Trending (H1/H4) dan Scalping (M5), kalkulasi EMA & RSI Wilder, filter sesi likuiditas WIB, notifikasi lokal, dan riwayat sinyal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

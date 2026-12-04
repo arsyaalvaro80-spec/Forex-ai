@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">SignalFX</string>
+    <string name="nav_dashboard">Sinyal</string>
+    <string name="nav_history">Riwayat</string>
+    <string name="nav_settings">API &amp; Mode</string>
+    <string name="risk_disclaimer_short">Alat bantu sinyal untuk eksekusi manual. Bukan auto-trading ke broker. Trading forex berisiko tinggi.</string>
+    <string name="mode_trending_title">Trending (H1/H4)</string>
+    <string name="mode_scalping_title">Scalping (M5)</string>
+    <string name="signal_buy">BELI</string>
+    <string name="signal_sell">JUAL</string>
+    <string name="signal_wait">WAIT / NETRAL</string>
+    <string name="btn_refresh_now">Perbarui Data</string>
+    <string name="btn_test_notification">Tes Notifikasi</string>
+    <string name="notification_permission_title">Aktifkan Notifikasi Sinyal</string>
+    <string name="notification_permission_desc">Izinkan notifikasi agar HP memberi peringatan instan saat sinyal BELI atau JUAL muncul.</string>
+    <string name="btn_allow_notification">Izinkan</string>
+</resources>
