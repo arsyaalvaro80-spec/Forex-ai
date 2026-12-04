@@ -136,23 +136,28 @@ enum class AiModelPreference(
 ) {
   AUTO_LOW_TRAFFIC(
     title = "Otomatis (Paling Sepi -> Cadangan)",
-    subtitle = "Prioritas gemini-3.5-flash-lite lalu otomatis pindah ke gemini-3.8-flash & gemini-4-argon jika sibuk.",
-    modelChain = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon"),
+    subtitle = "Prioritas gemini-3.5-flash-lite lalu cadangan gemini-4-hydrogen, gemini-3.8-flash & gemini-4-argon.",
+    modelChain = listOf("gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-4-argon"),
+  ),
+  HYDROGEN(
+    title = "Gemini 4 Hydrogen",
+    subtitle = "Cepat & cerdas standar (cadangan: Flash-Lite -> Flash).",
+    modelChain = listOf("gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash"),
   ),
   FLASH_LITE(
     title = "Gemini 3.5 Flash-Lite",
-    subtitle = "Paling ringan, cepat & longgar kuota (cadangan: Flash -> Argon).",
-    modelChain = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon"),
+    subtitle = "Paling ringan, cepat & longgar kuota (cadangan: Hydrogen -> Flash).",
+    modelChain = listOf("gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash"),
   ),
   FLASH(
     title = "Gemini 3.8 Flash",
-    subtitle = "Analisis seimbang (cadangan: Flash-Lite -> Argon).",
-    modelChain = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-argon"),
+    subtitle = "Analisis seimbang (cadangan: Flash-Lite -> Hydrogen).",
+    modelChain = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"),
   ),
   ARGON(
     title = "Gemini 4 Argon",
-    subtitle = "Penalaran mendalam / Blaze (cadangan: Flash-Lite -> Flash).",
-    modelChain = listOf("gemini-4-argon", "gemini-3.5-flash-lite", "gemini-3.8-flash"),
+    subtitle = "Penalaran mendalam / Blaze (cadangan: Hydrogen -> Flash-Lite).",
+    modelChain = listOf("gemini-4-argon", "gemini-4-hydrogen", "gemini-3.5-flash-lite"),
   ),
 }
 

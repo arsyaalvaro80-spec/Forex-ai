@@ -1,20 +1,46 @@
 package com.example.service
 
+import android.content.Context
 import android.util.Log
 import com.example.model.AiModelPreference
 import com.example.model.PairSignalAnalysis
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "AiSignalAdvisor"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES =
+  listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+  )
 
 data class AiSignalAdvice(
   val pairSymbol: String,
@@ -67,30 +93,76 @@ class AiSignalAdvisorService {
         )
     )
 
-  private val jsonConfig by lazy {
-    generationConfig {
-      responseMimeType = "application/json"
-      responseSchema = adviceSchema
-    }
-  }
-
   private val modelCache = mutableMapOf<String, GenerativeModel>()
+
+  private fun thinkingLevelForModel(modelName: String): ThinkingLevel =
+    when (modelName) {
+      "gemini-3.5-flash-lite" -> ThinkingLevel.MINIMAL
+      else -> ThinkingLevel.LOW
+    }
 
   private fun getOrCreateModel(modelName: String): GenerativeModel {
     return synchronized(modelCache) {
       modelCache.getOrPut(modelName) {
+        val level = thinkingLevelForModel(modelName)
         Firebase.ai.generativeModel(
           modelName = modelName,
-          generationConfig = jsonConfig,
+          generationConfig =
+            generationConfig {
+              responseMimeType = "application/json"
+              responseSchema = adviceSchema
+              maxOutputTokens = 4096
+              thinkingConfig = thinkingConfig { thinkingLevel = level }
+            },
         )
       }
     }
   }
 
+  private fun isTransientAiFailure(e: Exception): Boolean {
+    if (e is RequestTimeoutException || e is QuotaExceededException) {
+      return true
+    }
+    if (e is ServerException) {
+      val message = e.message.orEmpty().lowercase(Locale.US)
+      if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+        return false
+      }
+      return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+        TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+    }
+    return false
+  }
+
+  private fun formatFriendlyError(e: Exception): String {
+    val raw = e.message.orEmpty()
+    val lower = raw.lowercase(Locale.US)
+    return when {
+      "default firebaseapp is not initialized" in lower || "firebaseapp" in lower ->
+        "Konfigurasi Firebase (google-services.json) tidak terbawa di APK ini. Untuk memakai Analisa AI di HP, unduh APK langsung dari menu Export AI Studio atau sertakan app/google-services.json saat build di GitHub."
+      "app check" in lower || "403" in lower ->
+        "Verifikasi App Check ditolak untuk APK Debug ini. Gunakan Release APK dari menu Export AI Studio agar Analisa AI aktif di HP."
+      else -> raw.ifBlank { "Analisis AI gagal diproses." }
+    }
+  }
+
   suspend fun analyzeSignal(
+    context: Context,
     analysis: PairSignalAnalysis,
     preference: AiModelPreference = AiModelPreference.AUTO_LOW_TRAFFIC,
   ): Result<AiSignalAdvice> {
+    val appCtx = context.applicationContext
+    if (FirebaseApp.getApps(appCtx).isEmpty()) {
+      FirebaseApp.initializeApp(appCtx)
+    }
+    if (FirebaseApp.getApps(appCtx).isEmpty()) {
+      return Result.failure(
+        IllegalStateException(
+          "Konfigurasi Firebase (google-services.json) belum terpasang di build APK ini. Sinyal teknikal tetap berjalan normal, sedangkan fitur Analisa AI memerlukan APK dari AI Studio atau repo dengan app/google-services.json."
+        )
+      )
+    }
+
     val pair = analysis.pair
     val recentCandles = analysis.candles.takeLast(12)
     val candleSummary =
@@ -127,13 +199,22 @@ class AiSignalAdvisorService {
     val candidateModels = preference.modelChain.distinct()
     val errors = mutableListOf<String>()
 
-    for (modelName in candidateModels) {
+    for ((index, modelName) in candidateModels.withIndex()) {
+      val timeoutMs = if (index == 0) PRIMARY_TIMEOUT_MS else FALLBACK_TIMEOUT_MS
       try {
         val model = getOrCreateModel(modelName)
-        val response = withTimeout(45_000L) { model.generateContent(prompt) }
         val jsonText =
-          response.text?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("Model $modelName mengembalikan respons kosong.")
+          withTimeout(timeoutMs) {
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+              buffer.append(chunk.text.orEmpty())
+            }
+            buffer.toString()
+          }
+
+        if (jsonText.isBlank()) {
+          throw IllegalStateException("Model $modelName mengembalikan respons kosong.")
+        }
 
         val json = JSONObject(jsonText)
         val advice =
@@ -149,20 +230,24 @@ class AiSignalAdvisorService {
           )
         return Result.success(advice)
       } catch (e: TimeoutCancellationException) {
-        Log.e(TAG, "AI model $modelName timed out, trying fallback...", e)
+        currentCoroutineContext().ensureActive()
+        Log.e(TAG, "AI model $modelName timed out after ${timeoutMs}ms, trying fallback...", e)
         errors.add("$modelName: timeout")
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        Log.e(TAG, "AI model $modelName failed, trying fallback...", e)
-        errors.add("$modelName: ${e.localizedMessage ?: "gagal"}")
+        Log.e(TAG, "AI model $modelName failed", e)
+        if (!isTransientAiFailure(e)) {
+          return Result.failure(Exception(formatFriendlyError(e)))
+        }
+        errors.add("$modelName: ${e.localizedMessage ?: "sibuk"}")
       }
     }
 
     val lastSummary = errors.lastOrNull() ?: "Semua model AI tidak tersedia saat ini."
     return Result.failure(
       Exception(
-        "Semua ${candidateModels.size} model AI sedang sibuk/gagal (${candidateModels.joinToString(" -> ")}). Detail terakhir: $lastSummary"
+        "Semua ${candidateModels.size} model AI sedang sibuk (${candidateModels.joinToString(" -> ")}). Detail terakhir: $lastSummary"
       )
     )
   }

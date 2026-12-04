@@ -265,6 +265,7 @@ class SignalViewModel(application: Application) : AndroidViewModel(application) 
         }
         val result =
           aiAdvisorService.analyzeSignal(
+            context = getApplication(),
             analysis = analysis,
             preference = _uiState.value.settings.aiModelPreference,
           )
