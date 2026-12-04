@@ -170,13 +170,7 @@ class AiSignalAdvisorService {
   }
 
   private fun restModelsForPreference(preference: AiModelPreference): List<String> =
-    when (preference) {
-      AiModelPreference.AUTO_LOW_TRAFFIC,
-      AiModelPreference.FLASH_LITE -> listOf("gemini-2.5-flash-lite", "gemini-2.5-flash")
-      AiModelPreference.HYDROGEN,
-      AiModelPreference.FLASH -> listOf("gemini-2.5-flash", "gemini-2.5-flash-lite")
-      AiModelPreference.ARGON -> listOf("gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite")
-    }
+    preference.modelChain.distinct()
 
   private fun buildPrompt(analysis: PairSignalAnalysis): String {
     val pair = analysis.pair
@@ -237,7 +231,7 @@ class AiSignalAdvisorService {
     )
   }
 
-  private fun buildRestPayload(prompt: String): String {
+  private fun buildRestPayload(prompt: String, modelName: String): String {
     val schemaProps =
       JSONObject()
         .put(
@@ -265,12 +259,15 @@ class AiSignalAdvisorService {
           JSONArray(listOf("verdict", "confidencePercent", "riskLevel", "summary", "keyLevelsNote")),
         )
 
+    val thinkingLevelName =
+      if (modelName == "gemini-3.5-flash-lite") "MINIMAL" else "LOW"
+
     val generationConfig =
       JSONObject()
         .put("responseMimeType", "application/json")
         .put("responseSchema", schema)
-        .put("maxOutputTokens", 2048)
-        .put("temperature", 0.2)
+        .put("maxOutputTokens", 4096)
+        .put("thinkingConfig", JSONObject().put("thinkingLevel", thinkingLevelName))
 
     val contents =
       JSONArray().put(
@@ -292,12 +289,12 @@ class AiSignalAdvisorService {
     preference: AiModelPreference,
     prompt: String,
   ): Result<AiSignalAdvice> {
-    val payload = buildRestPayload(prompt)
     val models = restModelsForPreference(preference)
     val errors = mutableListOf<String>()
 
     for (modelName in models) {
       currentCoroutineContext().ensureActive()
+      val payload = buildRestPayload(prompt, modelName)
       try {
         val responsePair =
           withContext(Dispatchers.IO) {
@@ -321,15 +318,22 @@ class AiSignalAdvisorService {
 
         if (statusCode in 200..299) {
           val root = JSONObject(bodyText)
-          val text =
+          val parts =
             root
               .optJSONArray("candidates")
               ?.optJSONObject(0)
               ?.optJSONObject("content")
               ?.optJSONArray("parts")
-              ?.optJSONObject(0)
-              ?.optString("text")
-              .orEmpty()
+          val textBuilder = StringBuilder()
+          if (parts != null) {
+            for (i in 0 until parts.length()) {
+              val part = parts.optJSONObject(i) ?: continue
+              if (!part.optBoolean("thought", false)) {
+                textBuilder.append(part.optString("text"))
+              }
+            }
+          }
+          val text = textBuilder.toString()
           if (text.isBlank()) {
             throw IllegalStateException("Model $modelName mengembalikan respons kosong.")
           }
