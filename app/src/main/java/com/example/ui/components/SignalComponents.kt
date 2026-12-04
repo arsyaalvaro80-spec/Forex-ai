@@ -394,19 +394,20 @@ private fun LevelMetricTile(
         )
         .border(if (copied) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
         .clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = 8.dp, vertical = 9.dp),
+        .padding(horizontal = 7.dp, vertical = 9.dp),
     horizontalAlignment = Alignment.Start,
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(3.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
         text = label,
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
         color = accent,
         maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
       )
@@ -414,7 +415,7 @@ private fun LevelMetricTile(
         imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
         contentDescription = "Salin $label",
         tint = if (copied) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(13.dp),
+        modifier = Modifier.size(12.dp),
       )
     }
     Spacer(modifier = Modifier.height(4.dp))

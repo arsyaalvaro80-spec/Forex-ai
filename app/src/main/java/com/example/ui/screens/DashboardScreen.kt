@@ -965,13 +965,17 @@ private fun HeroSignalCard(
         .testTag("hero_signal_card"),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Row(
+    Column(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      Column(modifier = Modifier.weight(1f)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
         Row(
+          modifier = Modifier.weight(1f).padding(end = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -979,6 +983,7 @@ private fun HeroSignalCard(
             text = pair.symbol,
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
           )
           Text(
             text = analysis.timeframeLabel,
@@ -991,32 +996,32 @@ private fun HeroSignalCard(
                 .padding(horizontal = 7.dp, vertical = 2.dp),
           )
         }
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-          text = "${pair.displayName} • ${pair.formatPrice(analysis.currentPrice)}",
-          style = MonoPriceStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        val updatedWibLabel =
-          remember(analysis.lastUpdatedMillis) {
-            SimpleDateFormat("HH:mm:ss 'WIB'", Locale.US)
-              .apply { timeZone = TimeZone.getTimeZone("Asia/Jakarta") }
-              .format(Date(analysis.lastUpdatedMillis))
-          }
-        Text(
-          text = "Update: $updatedWibLabel • ${analysis.sourceLabel}",
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
+
+        SignalDirectionBadge(
+          direction = analysis.direction,
+          modifier = Modifier.testTag("signal_status_badge"),
         )
       }
 
-      SignalDirectionBadge(
-        direction = analysis.direction,
-        modifier = Modifier.testTag("signal_status_badge"),
+      Text(
+        text = "${pair.displayName} • ${pair.formatPrice(analysis.currentPrice)}",
+        style = MonoPriceStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      val updatedWibLabel =
+        remember(analysis.lastUpdatedMillis) {
+          SimpleDateFormat("HH:mm:ss 'WIB'", Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("Asia/Jakarta") }
+            .format(Date(analysis.lastUpdatedMillis))
+        }
+      Text(
+        text = "Update: $updatedWibLabel • ${analysis.sourceLabel}",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
     }
 
