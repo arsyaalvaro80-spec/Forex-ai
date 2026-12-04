@@ -67,13 +67,16 @@ fun SettingsScreen(
   onToggleNotifications: (Boolean) -> Unit,
   onToggleAutoAi: (Boolean) -> Unit,
   onSelectAiModelPreference: (AiModelPreference) -> Unit,
+  onSaveGeminiApiKey: (String) -> Unit,
   onSendTestNotification: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val tradingColors = LocalTradingColors.current
   var apiKeyInput by remember(settings.twelveDataApiKey) { mutableStateOf(settings.twelveDataApiKey) }
+  var geminiKeyInput by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
   var selectedSource by remember(settings.dataSourceMode) { mutableStateOf(settings.dataSourceMode) }
   var showKey by remember { mutableStateOf(false) }
+  var showGeminiKey by remember { mutableStateOf(false) }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -229,10 +232,53 @@ fun SettingsScreen(
               tint = MaterialTheme.colorScheme.secondary,
             )
             Text(
-              text = "Analisis AI (Tanpa API Key)",
+              text = "Analisis AI (Firebase / API Key)",
               style = MaterialTheme.typography.titleMedium,
               color = MaterialTheme.colorScheme.onSurface,
             )
+          }
+
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = geminiKeyInput,
+              onValueChange = { geminiKeyInput = it },
+              label = { Text("Gemini API Key (Untuk APK GitHub)") },
+              placeholder = { Text("AIza... (buat gratis di aistudio.google.com/apikey)") },
+              singleLine = true,
+              visualTransformation =
+                if (showGeminiKey) VisualTransformation.None else PasswordVisualTransformation(),
+              trailingIcon = {
+                IconButton(
+                  onClick = { showGeminiKey = !showGeminiKey },
+                  modifier = Modifier.minimumInteractiveComponentSize(),
+                ) {
+                  Icon(
+                    imageVector =
+                      if (showGeminiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    contentDescription =
+                      if (showGeminiKey) "Sembunyikan Gemini Key" else "Tampilkan Gemini Key",
+                  )
+                }
+              },
+              modifier = Modifier.fillMaxWidth().testTag("gemini_api_key_input"),
+            )
+            Text(
+              text =
+                if (settings.geminiApiKey.isNotEmpty()) {
+                  "Mode aktif: Gemini API Key (langsung aktif di APK GitHub tanpa App Check)."
+                } else {
+                  "Kosong = mode Firebase App Check. Untuk APK hasil build GitHub, isi Gemini API Key gratis Anda di sini atau lewat GitHub Secret GEMINI_API_KEY."
+                },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+              onClick = { onSaveGeminiApiKey(geminiKeyInput) },
+              modifier =
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("save_gemini_key_button"),
+            ) {
+              Text("Simpan Gemini API Key", fontWeight = FontWeight.SemiBold)
+            }
           }
 
           Row(

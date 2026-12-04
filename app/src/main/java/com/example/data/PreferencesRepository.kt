@@ -22,10 +22,16 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "signalfx_prefs")
 
 private const val PLACEHOLDER_TWELVE_DATA_KEY = "YOUR_TWELVE_DATA_API_KEY"
+private const val PLACEHOLDER_GEMINI_API_KEY = "YOUR_GEMINI_API_KEY"
 
 private fun resolveBuildConfigApiKey(): String {
   val raw = BuildConfig.TWELVE_DATA_API_KEY.trim()
   return if (raw.isNotEmpty() && raw != PLACEHOLDER_TWELVE_DATA_KEY) raw else ""
+}
+
+private fun resolveBuildConfigGeminiApiKey(): String {
+  val raw = BuildConfig.GEMINI_API_KEY.trim()
+  return if (raw.isNotEmpty() && raw != PLACEHOLDER_GEMINI_API_KEY) raw else ""
 }
 
 data class UserSettings(
@@ -51,6 +57,7 @@ data class UserSettings(
   val riskPercentPerTrade: Double = 1.0,
   val backgroundMonitoringEnabled: Boolean = true,
   val backgroundIntervalMinutes: Int = 15,
+  val geminiApiKey: String = resolveBuildConfigGeminiApiKey(),
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -73,6 +80,7 @@ class PreferencesRepository(private val context: Context) {
     val RISK_PERCENT_PER_TRADE = doublePreferencesKey("risk_percent_per_trade")
     val BG_MONITORING_ENABLED = booleanPreferencesKey("bg_monitoring_enabled")
     val BG_INTERVAL_MINUTES = intPreferencesKey("bg_interval_minutes")
+    val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
   }
 
   val settingsFlow: Flow<UserSettings> =
@@ -80,6 +88,8 @@ class PreferencesRepository(private val context: Context) {
       val buildConfigKey = resolveBuildConfigApiKey()
       val storedKey = prefs[Keys.API_KEY]?.trim().orEmpty()
       val effectiveKey = storedKey.ifEmpty { buildConfigKey }
+      val buildConfigGeminiKey = resolveBuildConfigGeminiApiKey()
+      val effectiveGeminiKey = prefs[Keys.GEMINI_API_KEY]?.trim() ?: buildConfigGeminiKey
       val defaultSource =
         if (effectiveKey.isNotEmpty()) DataSourceMode.TWELVE_DATA_API else DataSourceMode.YAHOO_FREE
 
@@ -119,11 +129,16 @@ class PreferencesRepository(private val context: Context) {
         riskPercentPerTrade = (prefs[Keys.RISK_PERCENT_PER_TRADE] ?: 1.0).coerceIn(0.1, 20.0),
         backgroundMonitoringEnabled = prefs[Keys.BG_MONITORING_ENABLED] ?: true,
         backgroundIntervalMinutes = (prefs[Keys.BG_INTERVAL_MINUTES] ?: 15).coerceAtLeast(15),
+        geminiApiKey = effectiveGeminiKey,
       )
     }
 
   suspend fun updateApiKey(key: String) {
     context.dataStore.edit { it[Keys.API_KEY] = key.trim() }
+  }
+
+  suspend fun updateGeminiApiKey(key: String) {
+    context.dataStore.edit { it[Keys.GEMINI_API_KEY] = key.trim() }
   }
 
   suspend fun updateDataSourceMode(mode: DataSourceMode) {

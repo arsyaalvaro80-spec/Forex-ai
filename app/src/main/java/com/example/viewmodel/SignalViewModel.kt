@@ -268,6 +268,7 @@ class SignalViewModel(application: Application) : AndroidViewModel(application) 
             context = getApplication(),
             analysis = analysis,
             preference = _uiState.value.settings.aiModelPreference,
+            geminiApiKey = _uiState.value.settings.geminiApiKey,
           )
         val nextAiState =
           result.fold(
@@ -306,6 +307,25 @@ class SignalViewModel(application: Application) : AndroidViewModel(application) 
       prefsRepo.updateDataSourceMode(sourceMode)
       _uiState.update {
         it.copy(statusSnackbarMessage = "Sumber data diperbarui ke ${sourceMode.label}.")
+      }
+    }
+  }
+
+  fun saveGeminiApiKey(apiKey: String) {
+    val clean = apiKey.trim()
+    viewModelScope.launch {
+      prefsRepo.updateGeminiApiKey(clean)
+      _uiState.update { state ->
+        state.copy(
+          aiStates =
+            state.aiStates.filterValues { ui -> ui !is AiAdvisorUiState.Error },
+          statusSnackbarMessage =
+            if (clean.isNotEmpty()) {
+              "Gemini API Key disimpan. Analisa AI siap digunakan di HP."
+            } else {
+              "Gemini API Key dihapus (kembali ke mode Firebase App Check)."
+            },
+        )
       }
     }
   }

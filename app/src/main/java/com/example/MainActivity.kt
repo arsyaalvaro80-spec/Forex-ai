@@ -257,6 +257,7 @@ fun SignalFxApp(viewModel: SignalViewModel = viewModel()) {
               onToggleNotifications = viewModel::setNotificationsEnabled,
               onToggleAutoAi = viewModel::setAutoAiOnSignal,
               onSelectAiModelPreference = viewModel::setAiModelPreference,
+              onSaveGeminiApiKey = viewModel::saveGeminiApiKey,
               onSendTestNotification = {
                 if (
                   !uiState.hasNotificationPermission &&

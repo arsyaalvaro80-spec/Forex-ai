@@ -16,17 +16,27 @@ import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
+import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val TAG = "AiSignalAdvisor"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -66,6 +76,14 @@ sealed interface AiAdvisorUiState {
 }
 
 class AiSignalAdvisorService {
+
+  private val restClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .connectTimeout(20, TimeUnit.SECONDS)
+      .readTimeout(30, TimeUnit.SECONDS)
+      .writeTimeout(20, TimeUnit.SECONDS)
+      .build()
+  }
 
   private val adviceSchema =
     Schema.obj(
@@ -140,34 +158,27 @@ class AiSignalAdvisorService {
     val lower = raw.lowercase(Locale.US)
     return when {
       "default firebaseapp is not initialized" in lower || "firebaseapp" in lower ->
-        "Konfigurasi Firebase (google-services.json) tidak terbawa di APK ini. Untuk memakai Analisa AI di HP, unduh APK langsung dari menu Export AI Studio atau sertakan app/google-services.json saat build di GitHub."
+        "Konfigurasi Firebase belum aktif dan Gemini API Key belum diisi. Isi Gemini API Key di tab API & Mode untuk memakai Analisa AI di APK GitHub."
       "app check" in lower || "403" in lower ->
         if (BuildConfig.DEBUG) {
-          "Verifikasi App Check ditolak karena ini APK Debug. Unduh versi Release (SignalFX-APK) dari GitHub setelah Push terbaru, atau Generate APK dari AI Studio."
+          "Verifikasi App Check ditolak di APK Debug ini. Isi Gemini API Key di tab API & Mode (atau pasang Release APK AI Studio) agar Analisa AI aktif."
         } else {
-          "Verifikasi App Check / izin Firebase ditolak (403) di build Release. Detail: $raw"
+          "App Check menolak APK build eksternal GitHub (403). Solusinya: isi Gemini API Key gratis di tab API & Mode (buat key di aistudio.google.com/apikey), lalu coba Analisa AI lagi."
         }
       else -> raw.ifBlank { "Analisis AI gagal diproses." }
     }
   }
 
-  suspend fun analyzeSignal(
-    context: Context,
-    analysis: PairSignalAnalysis,
-    preference: AiModelPreference = AiModelPreference.AUTO_LOW_TRAFFIC,
-  ): Result<AiSignalAdvice> {
-    val appCtx = context.applicationContext
-    if (FirebaseApp.getApps(appCtx).isEmpty()) {
-      FirebaseApp.initializeApp(appCtx)
-    }
-    if (FirebaseApp.getApps(appCtx).isEmpty()) {
-      return Result.failure(
-        IllegalStateException(
-          "Konfigurasi Firebase (google-services.json) belum terpasang di build APK ini. Sinyal teknikal tetap berjalan normal, sedangkan fitur Analisa AI memerlukan APK dari AI Studio atau repo dengan app/google-services.json."
-        )
-      )
+  private fun restModelsForPreference(preference: AiModelPreference): List<String> =
+    when (preference) {
+      AiModelPreference.AUTO_LOW_TRAFFIC,
+      AiModelPreference.FLASH_LITE -> listOf("gemini-2.5-flash-lite", "gemini-2.5-flash")
+      AiModelPreference.HYDROGEN,
+      AiModelPreference.FLASH -> listOf("gemini-2.5-flash", "gemini-2.5-flash-lite")
+      AiModelPreference.ARGON -> listOf("gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite")
     }
 
+  private fun buildPrompt(analysis: PairSignalAnalysis): String {
     val pair = analysis.pair
     val recentCandles = analysis.candles.takeLast(12)
     val candleSummary =
@@ -175,8 +186,7 @@ class AiSignalAdvisorService {
         "O:${pair.formatPrice(c.open)} H:${pair.formatPrice(c.high)} L:${pair.formatPrice(c.low)} C:${pair.formatPrice(c.close)}"
       }
 
-    val prompt =
-      """
+    return """
       Kamu adalah analis teknikal forex profesional untuk aplikasi sinyal eksekusi manual (bukan bot auto-trading).
       Evaluasi data OHLC dan indikator berikut dalam Bahasa Indonesia yang ringkas, objektif, dan berhati-hati.
 
@@ -200,6 +210,191 @@ class AiSignalAdvisorService {
 
       Berikan penilaian konfirmasi AI yang realistis (jangan menjanjikan profit pasti).
       """.trimIndent()
+  }
+
+  private fun parseAdviceJson(
+    rawText: String,
+    analysis: PairSignalAnalysis,
+    modelUsed: String,
+  ): AiSignalAdvice {
+    val cleaned =
+      rawText
+        .trim()
+        .removePrefix("```json")
+        .removePrefix("```")
+        .removeSuffix("```")
+        .trim()
+    val json = JSONObject(cleaned)
+    return AiSignalAdvice(
+      pairSymbol = analysis.pair.symbol,
+      timeframeLabel = analysis.timeframeLabel,
+      verdict = json.optString("verdict", "TUNGGU / HATI-HATI"),
+      confidencePercent = json.optInt("confidencePercent", 50).coerceIn(0, 100),
+      riskLevel = json.optString("riskLevel", "SEDANG"),
+      summary = json.optString("summary", "Analisis AI selesai."),
+      keyLevelsNote = json.optString("keyLevelsNote", "Perhatikan manajemen risiko SL/TP."),
+      modelUsed = modelUsed,
+    )
+  }
+
+  private fun buildRestPayload(prompt: String): String {
+    val schemaProps =
+      JSONObject()
+        .put(
+          "verdict",
+          JSONObject()
+            .put("type", "STRING")
+            .put("enum", JSONArray(listOf("KONFIRMASI BELI", "KONFIRMASI JUAL", "TUNGGU / HATI-HATI"))),
+        )
+        .put("confidencePercent", JSONObject().put("type", "INTEGER"))
+        .put(
+          "riskLevel",
+          JSONObject()
+            .put("type", "STRING")
+            .put("enum", JSONArray(listOf("RENDAH", "SEDANG", "TINGGI"))),
+        )
+        .put("summary", JSONObject().put("type", "STRING"))
+        .put("keyLevelsNote", JSONObject().put("type", "STRING"))
+
+    val schema =
+      JSONObject()
+        .put("type", "OBJECT")
+        .put("properties", schemaProps)
+        .put(
+          "required",
+          JSONArray(listOf("verdict", "confidencePercent", "riskLevel", "summary", "keyLevelsNote")),
+        )
+
+    val generationConfig =
+      JSONObject()
+        .put("responseMimeType", "application/json")
+        .put("responseSchema", schema)
+        .put("maxOutputTokens", 2048)
+        .put("temperature", 0.2)
+
+    val contents =
+      JSONArray().put(
+        JSONObject().put(
+          "parts",
+          JSONArray().put(JSONObject().put("text", prompt)),
+        )
+      )
+
+    return JSONObject()
+      .put("contents", contents)
+      .put("generationConfig", generationConfig)
+      .toString()
+  }
+
+  private suspend fun analyzeWithGeminiRestApi(
+    apiKey: String,
+    analysis: PairSignalAnalysis,
+    preference: AiModelPreference,
+    prompt: String,
+  ): Result<AiSignalAdvice> {
+    val payload = buildRestPayload(prompt)
+    val models = restModelsForPreference(preference)
+    val errors = mutableListOf<String>()
+
+    for (modelName in models) {
+      currentCoroutineContext().ensureActive()
+      try {
+        val responsePair =
+          withContext(Dispatchers.IO) {
+            val request =
+              Request.Builder()
+                .url(
+                  "https://generativelanguage.googleapis.com/v1beta/models/$modelName:generateContent"
+                )
+                .addHeader("x-goog-api-key", apiKey)
+                .addHeader("Content-Type", "application/json")
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+
+            restClient.newCall(request).execute().use { response ->
+              response.code to response.body?.string().orEmpty()
+            }
+          }
+
+        val statusCode = responsePair.first
+        val bodyText = responsePair.second
+
+        if (statusCode in 200..299) {
+          val root = JSONObject(bodyText)
+          val text =
+            root
+              .optJSONArray("candidates")
+              ?.optJSONObject(0)
+              ?.optJSONObject("content")
+              ?.optJSONArray("parts")
+              ?.optJSONObject(0)
+              ?.optString("text")
+              .orEmpty()
+          if (text.isBlank()) {
+            throw IllegalStateException("Model $modelName mengembalikan respons kosong.")
+          }
+          return Result.success(parseAdviceJson(text, analysis, "$modelName (API Key)"))
+        }
+
+        val apiErrMsg =
+          runCatching { JSONObject(bodyText).optJSONObject("error")?.optString("message").orEmpty() }
+            .getOrDefault("")
+            .ifBlank { "HTTP $statusCode" }
+
+        if (statusCode == 400 || statusCode == 401 || statusCode == 403) {
+          return Result.failure(
+            IllegalStateException(
+              "Gemini API Key ditolak ($statusCode): $apiErrMsg. Periksa kembali API Key Anda di tab API & Mode."
+            )
+          )
+        }
+        errors.add("$modelName ($statusCode): $apiErrMsg")
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: IOException) {
+        Log.e(TAG, "Gemini REST network error on $modelName", e)
+        errors.add("$modelName: koneksi gagal (${e.localizedMessage ?: "timeout"})")
+      } catch (e: Exception) {
+        Log.e(TAG, "Gemini REST parse/unexpected error on $modelName", e)
+        errors.add("$modelName: ${e.localizedMessage ?: "gagal"}")
+      }
+    }
+
+    val lastError = errors.lastOrNull() ?: "Semua model Gemini REST sedang sibuk."
+    return Result.failure(
+      Exception("Analisis Gemini API gagal (${models.joinToString(" -> ")}). Detail: $lastError")
+    )
+  }
+
+  suspend fun analyzeSignal(
+    context: Context,
+    analysis: PairSignalAnalysis,
+    preference: AiModelPreference = AiModelPreference.AUTO_LOW_TRAFFIC,
+    geminiApiKey: String = "",
+  ): Result<AiSignalAdvice> {
+    val prompt = buildPrompt(analysis)
+
+    val cleanApiKey = geminiApiKey.trim()
+    if (cleanApiKey.isNotEmpty()) {
+      return analyzeWithGeminiRestApi(
+        apiKey = cleanApiKey,
+        analysis = analysis,
+        preference = preference,
+        prompt = prompt,
+      )
+    }
+
+    val appCtx = context.applicationContext
+    if (FirebaseApp.getApps(appCtx).isEmpty()) {
+      FirebaseApp.initializeApp(appCtx)
+    }
+    if (FirebaseApp.getApps(appCtx).isEmpty()) {
+      return Result.failure(
+        IllegalStateException(
+          "Konfigurasi Firebase belum terpasang dan Gemini API Key kosong. Masukkan Gemini API Key gratis Anda di tab API & Mode untuk mengaktifkan Analisa AI."
+        )
+      )
+    }
 
     val candidateModels = preference.modelChain.distinct()
     val errors = mutableListOf<String>()
@@ -221,19 +416,7 @@ class AiSignalAdvisorService {
           throw IllegalStateException("Model $modelName mengembalikan respons kosong.")
         }
 
-        val json = JSONObject(jsonText)
-        val advice =
-          AiSignalAdvice(
-            pairSymbol = pair.symbol,
-            timeframeLabel = analysis.timeframeLabel,
-            verdict = json.optString("verdict", "TUNGGU / HATI-HATI"),
-            confidencePercent = json.optInt("confidencePercent", 50).coerceIn(0, 100),
-            riskLevel = json.optString("riskLevel", "SEDANG"),
-            summary = json.optString("summary", "Analisis AI selesai."),
-            keyLevelsNote = json.optString("keyLevelsNote", "Perhatikan manajemen risiko SL/TP."),
-            modelUsed = modelName,
-          )
-        return Result.success(advice)
+        return Result.success(parseAdviceJson(jsonText, analysis, modelName))
       } catch (e: TimeoutCancellationException) {
         currentCoroutineContext().ensureActive()
         Log.e(TAG, "AI model $modelName timed out after ${timeoutMs}ms, trying fallback...", e)

@@ -37,9 +37,10 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare Firebase config, keystore & environment
+      - name: Prepare environment, Firebase config & signing keystore
         env:
           TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
           UPLOAD_STORE_PASSWORD: ${{ secrets.UPLOAD_STORE_PASSWORD }}
@@ -47,16 +48,12 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-          fi
-
-          if [ ! -f app/google-services.json ]; then
-            echo "::error::Secret GOOGLE_SERVICES_JSON belum terbaca atau kosong! Pastikan Anda menaruhnya di Settings -> Secrets and variables -> Actions -> Repository secrets (bukan Environment secrets) dengan nama persis GOOGLE_SERVICES_JSON."
-            exit 1
-          fi
-
-          if ! python3 -m json.tool app/google-services.json > /dev/null 2>&1; then
-            echo "::error::Isi secret GOOGLE_SERVICES_JSON bukan format JSON yang valid. Pastikan Anda menyalin dari tanda { pertama sampai } terakhir tanpa ada teks tambahan."
-            exit 1
+            if ! python3 -m json.tool app/google-services.json > /dev/null 2>&1; then
+              echo "::error::Isi secret GOOGLE_SERVICES_JSON bukan format JSON yang valid."
+              exit 1
+            fi
+          elif [ ! -f app/google-services.json ]; then
+            echo "::warning::app/google-services.json tidak ditemukan. Gunakan Gemini API Key di tab API & Mode atau secret GEMINI_API_KEY."
           fi
 
           STORE_PASS="${UPLOAD_STORE_PASSWORD:-signalfx123}"
@@ -81,6 +78,9 @@ jobs:
           fi
           if [ -n "$TWELVE_DATA_API_KEY" ]; then
             sed -i "s|^TWELVE_DATA_API_KEY=.*|TWELVE_DATA_API_KEY=$TWELVE_DATA_API_KEY|" .env
+          fi
+          if [ -n "$GEMINI_API_KEY" ]; then
+            sed -i "s|^GEMINI_API_KEY=.*|GEMINI_API_KEY=$GEMINI_API_KEY|" .env
           fi
 
       - name: Build Release APK
